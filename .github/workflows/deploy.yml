@@ -5,8 +5,49 @@ on:
     branches: [main]
 
 jobs:
+
+  size-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Check file sizes are under 1GB
+        run: |
+          echo "Checking file sizes..."
+          FAILED=0
+          while IFS= read -r -d '' file; do
+            SIZE=$(stat -c%s "$file")
+            if [ "$SIZE" -ge 1073741824 ]; then
+              echo "FAIL: $file is $(numfmt --to=iec $SIZE), exceeds 1GB limit"
+              FAILED=1
+            else
+              echo "OK:   $file ($(numfmt --to=iec $SIZE))"
+            fi
+          done < <(find . -not -path "./.git/*" -not -path "./.github/*" -type f -print0)
+          if [ "$FAILED" -eq 1 ]; then
+            echo "One or more files exceed the 1GB limit. Stopping pipeline."
+            exit 1
+          fi
+          echo "All files are under 1GB."
+
+  code-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Install HTMLHint
+        run: npm install -g htmlhint
+      - name: Run code quality check on index.html
+        run: |
+          if [ ! -f index.html ]; then
+            echo "index.html not found!"
+            exit 1
+          fi
+          echo "Running HTMLHint on index.html..."
+          htmlhint index.html
+          echo "Code quality check passed."
+
   deploy:
     runs-on: ubuntu-latest
+    needs: [size-check, code-quality]
     steps:
       - uses: actions/checkout@v3
       - name: Deploy to S3
